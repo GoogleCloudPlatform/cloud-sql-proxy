@@ -165,21 +165,29 @@ function dockerfile_from_deps() {
     imageLabel=latest
   fi
 
+  acceptHeader="application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
   imageRepo="${imageName%%/*}" #first part of the image name path, may be a repo hostname
   if [[ "$imageRepo" == *.* ]]; then
     imageName="${imageName#*/}" # trim repo name host from imageName
     manifestUrl="https://${imageRepo}/v2/${imageName}/manifests/${imageLabel}"
-    digest=$(curl -X GET "$manifestUrl" | \
-      jq -r '.manifests[] | select(.platform.architecture=="amd64" and .platform.os=="linux") | .digest')
-
+    digest=$(curl -sI -H "Accept: $acceptHeader" "$manifestUrl" | tr -d '\r' | \
+      awk -F': ' 'tolower($1)=="docker-content-digest"{print $2; exit}')
   else
-    # registry-1.docker.io requires a token
-    docker_io_token=$(curl -s "https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/alpine:pull" | jq -r .token)
+    # registry-1.docker.io requires a token; official images live under library/
+    if [[ "$imageName" != */* ]]; then
+      imageName="library/${imageName}"
+    fi
+    docker_io_token=$(curl -s "https://auth.docker.io/token?service=registry.docker.io&scope=repository:${imageName}:pull" | jq -r .token)
     manifestUrl="https://registry-1.docker.io/v2/${imageName}/manifests/${imageLabel}"
-    digest=$(curl -s -H "Authorization: Bearer $docker_io_token" \
-         -H "Accept: application/vnd.docker.distribution.manifest.list.v2+json" \
-         https://registry-1.docker.io/v2/library/alpine/manifests/3 | \
-          jq -r '.manifests[] | select(.platform.architecture=="amd64" and .platform.os=="linux") | .digest')
+    digest=$(curl -sI -H "Authorization: Bearer $docker_io_token" \
+         -H "Accept: $acceptHeader" \
+         "$manifestUrl" | tr -d '\r' | \
+          awk -F': ' 'tolower($1)=="docker-content-digest"{print $2; exit}')
+  fi
+
+  if [[ -z "$digest" || "$digest" != sha256:* ]] ; then
+    echo "Failed to resolve digest for $imageWithoutHash"
+    return 1
   fi
 
   if [[ "$oldDigest" == "$digest" ]] ; then
