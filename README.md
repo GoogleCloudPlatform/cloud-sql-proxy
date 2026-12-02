@@ -592,12 +592,18 @@ There are containerized versions of the Proxy available from the following
 > The above container images were migrated from Google Container Registry (deprecated)
 > to Artifact Registry which is why they begin with the old naming pattern (`gcr.io`)
 
-Each image is tagged with the associated Proxy version. The following tags are
-currently supported:
+Each image is tagged with the associated Proxy version. Available tag variants:
 
-- `$VERSION` (default)
-- `$VERSION-alpine`
-- `$VERSION-bookworm`
+Tag                | Base image
+------------------ | -------------------------------------------
+`$VERSION`         | [distroless][] (default, non-root, minimal)
+`$VERSION-alpine`  | Alpine (not recommended for production)
+
+We recommend the default distroless image. The Alpine image is provided for
+convenience when you need a shell or debugging tools. Because the Alpine base
+image receives a steady stream of security findings, we don't recommend it for
+production use. To reflect this, every Alpine image, including the latest, is
+also tagged `deprecated-public-image-<digest>`.
 
 <!-- {x-release-please-start-version} -->
 The `$VERSION` is the Proxy version without the leading "v" (e.g.,
@@ -613,10 +619,6 @@ docker pull gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.1
 <!-- {x-release-please-end} -->
 We recommend pinning to a specific version tag and using automation with a CI pipeline
 to update regularly.
-
-The default container image uses [distroless][] with a non-root user. If you
-need a shell or related tools, use the Alpine or Debian-based container image
-(bookworm) listed above.
 
 [distroless]: https://github.com/GoogleContainerTools/distroless
 
