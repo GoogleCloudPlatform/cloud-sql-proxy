@@ -165,28 +165,42 @@ function dockerfile_from_deps() {
     imageLabel=latest
   fi
 
+  local acceptHeader="application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
+  local curlArgs=(-fsIL -H "Accept: $acceptHeader")
+  local manifestUrl=""
+  local docker_io_token=""
+  local digest=""
+
   imageRepo="${imageName%%/*}" #first part of the image name path, may be a repo hostname
   if [[ "$imageRepo" == *.* ]]; then
     imageName="${imageName#*/}" # trim repo name host from imageName
     manifestUrl="https://${imageRepo}/v2/${imageName}/manifests/${imageLabel}"
-    digest=$(curl -X GET "$manifestUrl" | \
-      jq -r '.manifests[] | select(.platform.architecture=="amd64" and .platform.os=="linux") | .digest')
-
   else
-    # registry-1.docker.io requires a token
-    docker_io_token=$(curl -s "https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/alpine:pull" | jq -r .token)
+    # registry-1.docker.io requires a token; official images live under library/
+    if [[ "$imageName" != */* ]]; then
+      imageName="library/${imageName}"
+    fi
+    docker_io_token=$(curl -fsS "https://auth.docker.io/token?service=registry.docker.io&scope=repository:${imageName}:pull" | jq -r '.token // empty' || true)
+    if [[ -z "$docker_io_token" ]] ; then
+      echo "Failed to obtain Docker Hub token for $imageWithoutHash"
+      return 1
+    fi
     manifestUrl="https://registry-1.docker.io/v2/${imageName}/manifests/${imageLabel}"
-    digest=$(curl -s -H "Authorization: Bearer $docker_io_token" \
-         -H "Accept: application/vnd.docker.distribution.manifest.list.v2+json" \
-         https://registry-1.docker.io/v2/library/alpine/manifests/3 | \
-          jq -r '.manifests[] | select(.platform.architecture=="amd64" and .platform.os=="linux") | .digest')
+    curlArgs+=(-H "Authorization: Bearer $docker_io_token")
+  fi
+
+  digest=$(curl "${curlArgs[@]}" "$manifestUrl" | tr -d '\r' | \
+    awk 'tolower($0) ~ /^docker-content-digest:/ { sub(/^[^:]*:[[:space:]]*/, ""); d=$0 } END { if (d != "") print d }' || true)
+
+  if [[ "$digest" != sha256:* ]] ; then
+    echo "Failed to resolve digest for $imageWithoutHash"
+    return 1
   fi
 
   if [[ "$oldDigest" == "$digest" ]] ; then
     echo "No update to image to $file"
   else
     echo "Updating docker image to $file to $digest"
-    set -x
     sed -i.bak -e "s/$oldDigest/$digest/g" "$file"
   fi
   if [[ -f "$file.bak" ]] ; then
