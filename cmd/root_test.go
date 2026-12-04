@@ -22,6 +22,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -32,6 +33,7 @@ import (
 	"github.com/GoogleCloudPlatform/cloud-sql-proxy/v2/internal/proxy"
 	"github.com/google/go-cmp/cmp"
 	"github.com/spf13/cobra"
+	"google.golang.org/api/option"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -1845,5 +1847,15 @@ func TestFormatStackdriverError(t *testing.T) {
 				t.Errorf("formatStackdriverError(%v) = %q, hasHint = %v, wantHint = %v", tc.err, got, hasHint, tc.wantHint)
 			}
 		})
+	}
+}
+
+func TestTelemetryClientOptions(t *testing.T) {
+	if got := telemetryClientOptions(""); got != nil {
+		t.Errorf("telemetryClientOptions(\"\") = %v, want nil", got)
+	}
+	want := []option.ClientOption{option.WithUniverseDomain("test-universe.test")}
+	if got := telemetryClientOptions("test-universe.test"); !reflect.DeepEqual(got, want) {
+		t.Errorf("telemetryClientOptions(\"test-universe.test\") = %v, want %v", got, want)
 	}
 }
