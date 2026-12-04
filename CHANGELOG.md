@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.28.3](https://github.com/GoogleCloudPlatform/cloud-sql-proxy/compare/v2.28.2...v2.28.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* send --telemetry-project data to the configured universe domain ([#2759](https://github.com/GoogleCloudPlatform/cloud-sql-proxy/issues/2759)) ([65e37d0](https://github.com/GoogleCloudPlatform/cloud-sql-proxy/commit/65e37d08297a3e968d699fa2e5481a23ee52c726))
+* update dependencies to latest ([#2760](https://github.com/GoogleCloudPlatform/cloud-sql-proxy/issues/2760)) ([b948b6e](https://github.com/GoogleCloudPlatform/cloud-sql-proxy/commit/b948b6ee745a040aaf056463623fcc3671a09402))
+
 ## [2.28.2](https://github.com/GoogleCloudPlatform/cloud-sql-proxy/compare/v2.28.1...v2.28.2) (2026-12-02)
 
 
