@@ -456,7 +456,7 @@ func TestClientLimitsMaxConnections(t *testing.T) {
 
 	conn2, err2 := net.Dial("tcp", "127.0.0.1:24011")
 	if err2 != nil {
-		t.Fatalf("net.Dial error: %v", err1)
+		t.Fatalf("net.Dial error: %v", err2)
 	}
 	defer conn2.Close()
 
