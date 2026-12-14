@@ -17,6 +17,7 @@ package tests
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"net/http/httputil"
 	"os"
@@ -68,6 +69,18 @@ func keyfile(t *testing.T) string {
 		t.Fatalf("io.ReadAll(): %v", err)
 	}
 	return string(creds)
+}
+
+// isServiceAccountKey reports whether the given JSON credentials payload has
+// "type": "service_account".
+func isServiceAccountKey(creds string) bool {
+	var c struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal([]byte(creds), &c); err != nil {
+		return false
+	}
+	return c.Type == "service_account"
 }
 func proxyConnTestWithReady(t *testing.T, args []string, driver, dsn string, ready func() error) {
 	ctx, cancel := context.WithTimeout(context.Background(), connTestTimeout)

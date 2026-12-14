@@ -92,8 +92,9 @@ func TestSQLServerAuthentication(t *testing.T) {
 	defer cleanup()
 
 	tcs := []struct {
-		desc string
-		args []string
+		desc                  string
+		args                  []string
+		requireServiceAccount bool
 	}{
 		{
 			desc: "with token",
@@ -109,15 +110,17 @@ func TestSQLServerAuthentication(t *testing.T) {
 	}
 	if *ipType == "public" {
 		additionaTcs := []struct {
-			desc string
-			args []string
+			desc                  string
+			args                  []string
+			requireServiceAccount bool
 		}{
 			{
 				desc: "with credentials file",
 				args: []string{"--credentials-file", path, *sqlserverConnName},
 			},
 			{
-				desc: "with credentials file and impersonation",
+				desc:                  "with credentials file and impersonation",
+				requireServiceAccount: true,
 				args: []string{
 					"--credentials-file", path,
 					"--impersonate-service-account", *impersonatedUser,
@@ -129,7 +132,8 @@ func TestSQLServerAuthentication(t *testing.T) {
 				args: []string{"--json-credentials", string(creds), *sqlserverConnName},
 			},
 			{
-				desc: "with credentials JSON and impersonation",
+				desc:                  "with credentials JSON and impersonation",
+				requireServiceAccount: true,
 				args: []string{
 					"--json-credentials", string(creds),
 					"--impersonate-service-account", *impersonatedUser,
@@ -141,6 +145,9 @@ func TestSQLServerAuthentication(t *testing.T) {
 	}
 	for _, tc := range tcs {
 		t.Run(tc.desc, func(t *testing.T) {
+			if tc.requireServiceAccount && !isServiceAccountKey(creds) {
+				t.Skip("skipping: GOOGLE_APPLICATION_CREDENTIALS is not a service_account key; --credentials-file/--json-credentials with --impersonate-service-account requires a service_account key")
+			}
 			proxyConnTest(t, AddIPTypeFlag(tc.args), "sqlserver", sqlserverDSN())
 		})
 	}

@@ -16,6 +16,11 @@ package proxy_test
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -987,6 +992,113 @@ func TestDialerOptionsBuiltInMetrics(t *testing.T) {
 				t.Fatal("want error, got nil")
 			}
 			if !tc.wantErr && err != nil {
+				t.Fatalf("want no error, got %v", err)
+			}
+		})
+	}
+}
+
+func TestDialerOptionsImpersonationCredentialType(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("failed to generate RSA key: %v", err)
+	}
+	privPEM := pem.EncodeToMemory(&pem.Block{
+		Type: "PRIVATE KEY",
+		Bytes: func() []byte {
+			b, err := x509.MarshalPKCS8PrivateKey(key)
+			if err != nil {
+				t.Fatalf("failed to marshal private key: %v", err)
+			}
+			return b
+		}(),
+	})
+
+	saBytes, err := json.Marshal(map[string]string{
+		"type":         "service_account",
+		"project_id":   "my-project",
+		"private_key":  string(privPEM),
+		"client_email": "caller@my-project.iam.gserviceaccount.com",
+		"token_uri":    "https://oauth2.googleapis.com/token",
+	})
+	if err != nil {
+		t.Fatalf("failed to marshal service account JSON: %v", err)
+	}
+	saFile := filepath.Join(t.TempDir(), "sa.json")
+	if err := os.WriteFile(saFile, saBytes, 0o600); err != nil {
+		t.Fatalf("failed to write service account file: %v", err)
+	}
+
+	extBytes, err := json.Marshal(map[string]any{
+		"type":               "external_account",
+		"audience":           "//iam.googleapis.com/projects/123/locations/global/workloadIdentityPools/p/providers/pr",
+		"subject_token_type": "urn:ietf:params:oauth:token-type:jwt",
+		"token_url":          "https://sts.googleapis.com/v1/token",
+		"credential_source":  map[string]string{"file": "/tmp/unused"},
+	})
+	if err != nil {
+		t.Fatalf("failed to marshal external account JSON: %v", err)
+	}
+	extFile := filepath.Join(t.TempDir(), "ext.json")
+	if err := os.WriteFile(extFile, extBytes, 0o600); err != nil {
+		t.Fatalf("failed to write external account file: %v", err)
+	}
+
+	target := "target@my-project.iam.gserviceaccount.com"
+	tcs := []struct {
+		desc        string
+		cfg         proxy.Config
+		wantErrPart string
+	}{
+		{
+			desc: "rejects external_account JSON with impersonation",
+			cfg: proxy.Config{
+				UserAgent:          "test",
+				ImpersonationChain: target,
+				CredentialsJSON:    string(extBytes),
+			},
+			wantErrPart: "credential type mismatch",
+		},
+		{
+			desc: "rejects external_account file with impersonation",
+			cfg: proxy.Config{
+				UserAgent:          "test",
+				ImpersonationChain: target,
+				CredentialsFile:    extFile,
+			},
+			wantErrPart: "credential type mismatch",
+		},
+		{
+			desc: "accepts service_account JSON with impersonation",
+			cfg: proxy.Config{
+				UserAgent:          "test",
+				ImpersonationChain: target,
+				CredentialsJSON:    string(saBytes),
+			},
+		},
+		{
+			desc: "accepts service_account file with impersonation",
+			cfg: proxy.Config{
+				UserAgent:          "test",
+				ImpersonationChain: target,
+				CredentialsFile:    saFile,
+			},
+		},
+	}
+
+	for _, tc := range tcs {
+		t.Run(tc.desc, func(t *testing.T) {
+			_, err := tc.cfg.DialerOptions(testLogger)
+			if tc.wantErrPart != "" {
+				if err == nil {
+					t.Fatalf("want error containing %q, got nil", tc.wantErrPart)
+				}
+				if !strings.Contains(err.Error(), tc.wantErrPart) {
+					t.Fatalf("want error containing %q, got %q", tc.wantErrPart, err.Error())
+				}
+				return
+			}
+			if err != nil {
 				t.Fatalf("want no error, got %v", err)
 			}
 		})
