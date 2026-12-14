@@ -658,7 +658,6 @@ only applicable to Unix sockets)`)
 		"(*) Enable Connect Tunnel to tunnel through the Cloud SQL Admin API without"+
 			" needing network access to your public or private IP",
 	)
-	_ = localFlags.MarkHidden("connect-tunnel")
 
 	return c
 }

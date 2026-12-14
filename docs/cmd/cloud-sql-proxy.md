@@ -251,6 +251,7 @@ cloud-sql-proxy INSTANCE_CONNECTION_NAME... [flags]
       --compute-platform string                      Override the auto-detected compute_platform label of the built-in client
                                                      metrics. One of: gce, gke, cloud_run, app_engine, cloud_functions, ai_studio.
       --config-file string                           Path to a TOML file containing configuration options.
+      --connect-tunnel[=true|false]                  (*) Enable Connect Tunnel to tunnel through the Cloud SQL Admin API without needing network access to your public or private IP
   -c, --credentials-file string                      Use service account key file as a source of IAM credentials.
       --debug[=true|false]                           Enable pprof on the localhost admin server
       --debug-logs[=true|false]                      Enable debug logging
