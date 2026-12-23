@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.28.5](https://github.com/GoogleCloudPlatform/cloud-sql-proxy/compare/v2.28.4...v2.28.5) (2026-12-23)
+
+
+### Bug Fixes
+
+* update dependencies to latest ([#2804](https://github.com/GoogleCloudPlatform/cloud-sql-proxy/issues/2804)) ([f06ee66](https://github.com/GoogleCloudPlatform/cloud-sql-proxy/commit/f06ee6634a2926d2b19420fcc8fc356846e3df8b))
+* update dependencies to latest ([#2806](https://github.com/GoogleCloudPlatform/cloud-sql-proxy/issues/2806)) ([7fb0c64](https://github.com/GoogleCloudPlatform/cloud-sql-proxy/commit/7fb0c64a760007298521ee110e8820d8b54847ec))
+
 ## [2.28.4](https://github.com/GoogleCloudPlatform/cloud-sql-proxy/compare/v2.28.3...v2.28.4) (2026-12-22)
 
 
