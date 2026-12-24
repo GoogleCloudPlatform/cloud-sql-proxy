@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/http/pprof"
@@ -27,6 +28,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -454,6 +456,11 @@ func runShutdownCmd(c *cobra.Command, _ []string) error {
 
 const envPrefix = "CSQL_PROXY"
 
+// k8sServicePort matches the value that Kubernetes can give CSQL_PROXY_PORT in a
+// Pod when its namespace has a Service named csql-proxy (e.g.,
+// tcp://10.0.0.1:5432). It does not come from the user, so it is ignored.
+var k8sServicePort = regexp.MustCompile(`^(tcp|udp|sctp)://[^/]+:[0-9]+$`)
+
 // NewCommand returns a Command object representing an invocation of the proxy.
 func NewCommand(opts ...Option) *Command {
 	rootCmd := &cobra.Command{
@@ -669,19 +676,46 @@ func loadConfig(c *Command, args []string, opts []Option) error {
 		return err
 	}
 
+	var flagErr error
+	setFlag := func(f *pflag.Flag, envName string, val any) {
+		// Numbers in a JSON file are float64 values, which %v prints with an
+		// exponent when they are large (e.g., 1e+06). From 2^53 on, a float64
+		// can differ from the number in the file, so the exponent stays and the
+		// flag rejects the value.
+		n, ok := val.(float64)
+		if ok && f.Value.Type() != "string" && n == math.Trunc(n) && math.Abs(n) < 1<<53 {
+			val = strconv.FormatFloat(n, 'f', -1, 64)
+		}
+		if sErr := c.Flags().Set(f.Name, fmt.Sprintf("%v", val)); sErr != nil && flagErr == nil {
+			src := c.conf.Filepath
+			if os.Getenv(envName) != "" {
+				src = envName
+			}
+			flagErr = fmt.Errorf("%v: %w", src, sErr)
+		}
+	}
 	c.Flags().VisitAll(func(f *pflag.Flag) {
+		// The help and version flags are not configuration.
+		if f.Name == "help" || f.Name == "version" {
+			return
+		}
+		envName := envPrefix + "_" + strings.ToUpper(strings.ReplaceAll(f.Name, "-", "_"))
+		if f.Name == "port" && k8sServicePort.MatchString(os.Getenv(envName)) {
+			return
+		}
 		// Override any unset flags with Viper values to use the pflags
 		// object as a single source of truth.
 		if !f.Changed {
 			if v.IsSet(f.Name) {
-				val := v.Get(f.Name)
-				_ = c.Flags().Set(f.Name, fmt.Sprintf("%v", val))
+				setFlag(f, envName, v.Get(f.Name))
 			} else if f.Name == "sqldata-api-endpoint" && v.IsSet("sql-data-endpoint") {
-				val := v.Get("sql-data-endpoint")
-				_ = c.Flags().Set(f.Name, fmt.Sprintf("%v", val))
+				setFlag(f, envName, v.Get("sql-data-endpoint"))
 			}
 		}
 	})
+	if flagErr != nil {
+		return newBadCommandError(flagErr.Error())
+	}
 
 	// If args is not already populated, try to read from the environment.
 	if len(args) == 0 {
