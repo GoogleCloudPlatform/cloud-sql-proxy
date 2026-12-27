@@ -45,6 +45,7 @@ import (
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
 	"go.opencensus.io/trace"
+	"google.golang.org/api/option"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -305,6 +306,16 @@ Debug logging
 
       ./cloud-sql-proxy <INSTANCE_CONNECTION_NAME> --debug-logs
 
+Post-Quantum Cryptography
+
+  By default, the Proxy negotiates the hybrid post-quantum key exchange
+  X25519MLKEM768 over TLS 1.3 when built with Go 1.24 or later (v2.15.2+ and
+  v1.37.6+), and automatically falls back to classical X25519 if the server does
+  not support hybrid PQC. To disable post-quantum key exchange, set the
+  environment variable GODEBUG=tlsmlkem=0:
+
+      GODEBUG=tlsmlkem=0 ./cloud-sql-proxy <INSTANCE_CONNECTION_NAME>
+
 Waiting for Startup
 
   See the wait subcommand's help for details.
@@ -316,7 +327,7 @@ Third Party Licenses
   To view all licenses for third party dependencies used within this
   distribution please see:
 
-  https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.27.0/third_party/licenses.tar.gz {x-release-please-version}
+  https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.28.4/third_party/licenses.tar.gz {x-release-please-version}
 `
 
 var waitHelp = `
@@ -643,6 +654,11 @@ only applicable to Unix sockets)`)
 		"Enable SQL Data to tunnel through the Cloud SQL Admin API without"+
 			" needing network access to your public or private IP",
 	)
+	localFlags.BoolVar(&c.conf.ConnectTunnel, "connect-tunnel", false,
+		"(*) Enable Connect Tunnel to tunnel through the Cloud SQL Admin API without"+
+			" needing network access to your public or private IP",
+	)
+	_ = localFlags.MarkHidden("connect-tunnel")
 
 	return c
 }
@@ -856,6 +872,9 @@ func parseConfig(cmd *Command, conf *proxy.Config, args []string) error {
 	if userHasSetLocal(cmd, "private-ip") && userHasSetLocal(cmd, "auto-ip") {
 		return newBadCommandError("cannot specify --private-ip and --auto-ip together")
 	}
+	if userHasSetLocal(cmd, "connect-tunnel") && userHasSetLocal(cmd, "auto-ip") {
+		return newBadCommandError("cannot specify --connect-tunnel and --auto-ip together")
+	}
 
 	// If more than one IP type is set, error.
 	var ipTypes int
@@ -868,8 +887,11 @@ func parseConfig(cmd *Command, conf *proxy.Config, args []string) error {
 	if conf.SQLDataEnabled {
 		ipTypes++
 	}
+	if conf.ConnectTunnel {
+		ipTypes++
+	}
 	if ipTypes > 1 {
-		return newBadCommandError("cannot specify --private-ip, --psc, and --sql-data flags at the same time")
+		return newBadCommandError("cannot specify --private-ip, --psc, --sql-data, and --connect-tunnel flags at the same time")
 	}
 
 	// If more than one auth method is set, error.
@@ -1067,6 +1089,23 @@ and re-try with just --auto-iam-authn`)
 				return newBadCommandError("cannot specify both private-ip and psc query params")
 			}
 
+			ic.ConnectTunnel, err = parseBoolOpt(q, "connect-tunnel")
+			if err != nil {
+				return err
+			}
+			if ic.ConnectTunnel != nil && *ic.ConnectTunnel && conf.AutoIP {
+				return newBadCommandError("cannot use --auto-ip with connect-tunnel")
+			}
+			if ic.ConnectTunnel != nil && *ic.ConnectTunnel && conf.SQLDataEnabled {
+				return newBadCommandError("cannot use --sql-data with connect-tunnel")
+			}
+			if ic.SQLDataEnabled != nil && *ic.SQLDataEnabled && conf.ConnectTunnel {
+				return newBadCommandError("cannot use --connect-tunnel with sql-data")
+			}
+			if ic.ConnectTunnel != nil && (ic.PrivateIP != nil || ic.PSC != nil || ic.SQLDataEnabled != nil) {
+				return newBadCommandError("cannot specify connect-tunnel with private-ip, psc, or sql-data query params")
+			}
+
 		}
 		ics = append(ics, ic)
 	}
@@ -1118,8 +1157,10 @@ func runSignalWrapper(cmd *Command) (err error) {
 	enableTraces := !cmd.conf.DisableTraces
 	if cmd.conf.TelemetryProject != "" && (enableMetrics || enableTraces) {
 		sd, err := stackdriver.NewExporter(stackdriver.Options{
-			ProjectID:    cmd.conf.TelemetryProject,
-			MetricPrefix: cmd.conf.TelemetryPrefix,
+			ProjectID:               cmd.conf.TelemetryProject,
+			MetricPrefix:            cmd.conf.TelemetryPrefix,
+			MonitoringClientOptions: telemetryClientOptions(cmd.conf.UniverseDomain),
+			TraceClientOptions:      telemetryClientOptions(cmd.conf.UniverseDomain),
 			OnError: func(err error) {
 				cmd.logger.Errorf("Failed to export to Stackdriver: %v", formatStackdriverError(err))
 			},
@@ -1406,4 +1447,15 @@ func formatStackdriverError(err error) string {
 	}
 
 	return msg
+}
+
+// telemetryClientOptions returns the client options for the Cloud Monitoring
+// and Cloud Trace exporters, so that they send telemetry to the configured
+// universe domain. When --universe-domain is not set, the clients fall back to
+// the GOOGLE_CLOUD_UNIVERSE_DOMAIN environment variable, then googleapis.com.
+func telemetryClientOptions(universeDomain string) []option.ClientOption {
+	if universeDomain == "" {
+		return nil
+	}
+	return []option.ClientOption{option.WithUniverseDomain(universeDomain)}
 }

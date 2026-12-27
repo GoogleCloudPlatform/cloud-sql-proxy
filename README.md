@@ -31,6 +31,7 @@ The Cloud SQL Auth Proxy has support for:
 - Metrics ([Cloud Monitoring][], [Cloud Trace][], and [Prometheus][])
 - [HTTP Healthchecks][health-check-example]
 - [Service account impersonation](#configuring-service-account-impersonation)
+- [Post-Quantum Cryptography (PQC)](#post-quantum-cryptography-pqc) over TLS 1.3
 - Separate Dialer functionality released as the [Cloud SQL Go Connector][go connector]
 - Configuration with [environment variables](#config-environment-variables)
 - Fully POSIX-compliant flags
@@ -78,7 +79,7 @@ following instructions for your OS and CPU architecture.
 
 ```sh
 # see Releases for other versions
-URL="https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.27.0"
+URL="https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.28.4"
 
 curl "$URL/cloud-sql-proxy.linux.amd64" -o cloud-sql-proxy
 
@@ -92,7 +93,7 @@ chmod +x cloud-sql-proxy
 
 ```sh
 # see Releases for other versions
-URL="https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.27.0"
+URL="https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.28.4"
 
 curl "$URL/cloud-sql-proxy.linux.386" -o cloud-sql-proxy
 
@@ -106,7 +107,7 @@ chmod +x cloud-sql-proxy
 
 ```sh
 # see Releases for other versions
-URL="https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.27.0"
+URL="https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.28.4"
 
 curl "$URL/cloud-sql-proxy.linux.arm64" -o cloud-sql-proxy
 
@@ -120,7 +121,7 @@ chmod +x cloud-sql-proxy
 
 ```sh
 # see Releases for other versions
-URL="https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.27.0"
+URL="https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.28.4"
 
 curl "$URL/cloud-sql-proxy.linux.arm" -o cloud-sql-proxy
 
@@ -134,7 +135,7 @@ chmod +x cloud-sql-proxy
 
 ```sh
 # see Releases for other versions
-URL="https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.27.0"
+URL="https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.28.4"
 
 curl "$URL/cloud-sql-proxy.darwin.amd64" -o cloud-sql-proxy
 
@@ -148,7 +149,7 @@ chmod +x cloud-sql-proxy
 
 ```sh
 # see Releases for other versions
-URL="https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.27.0"
+URL="https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.28.4"
 
 curl "$URL/cloud-sql-proxy.darwin.arm64" -o cloud-sql-proxy
 
@@ -162,7 +163,7 @@ chmod +x cloud-sql-proxy
 
 ```sh
 # see Releases for other versions
-curl https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.27.0/cloud-sql-proxy.x64.exe -o cloud-sql-proxy.exe
+curl https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.28.4/cloud-sql-proxy.x64.exe -o cloud-sql-proxy.exe
 ```
 
 </details>
@@ -172,7 +173,7 @@ curl https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.27.0
 
 ```sh
 # see Releases for other versions
-curl https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.27.0/cloud-sql-proxy.x86.exe -o cloud-sql-proxy.exe
+curl https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.28.4/cloud-sql-proxy.x86.exe -o cloud-sql-proxy.exe
 ```
 
 </details>
@@ -591,31 +592,33 @@ There are containerized versions of the Proxy available from the following
 > The above container images were migrated from Google Container Registry (deprecated)
 > to Artifact Registry which is why they begin with the old naming pattern (`gcr.io`)
 
-Each image is tagged with the associated Proxy version. The following tags are
-currently supported:
+Each image is tagged with the associated Proxy version. Available tag variants:
 
-- `$VERSION` (default)
-- `$VERSION-alpine`
-- `$VERSION-bookworm`
+Tag                | Base image
+------------------ | -------------------------------------------
+`$VERSION`         | [distroless][] (default, non-root, minimal)
+`$VERSION-alpine`  | Alpine (not recommended for production)
+
+We recommend the default distroless image. The Alpine image is provided for
+convenience when you need a shell or debugging tools. Because the Alpine base
+image receives a steady stream of security findings, we don't recommend it for
+production use. To reflect this, every Alpine image, including the latest, is
+also tagged `deprecated-public-image-<digest>`.
 
 <!-- {x-release-please-start-version} -->
 The `$VERSION` is the Proxy version without the leading "v" (e.g.,
-`2.27.0`).
+`2.28.4`).
 
 For example, to pull a particular version, use a command like:
 
 ``` shell
-# $VERSION is 2.27.0
-docker pull gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.27.0
+# $VERSION is 2.28.4
+docker pull gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.4
 ```
 
 <!-- {x-release-please-end} -->
 We recommend pinning to a specific version tag and using automation with a CI pipeline
 to update regularly.
-
-The default container image uses [distroless][] with a non-root user. If you
-need a shell or related tools, use the Alpine or Debian-based container image
-(bookworm) listed above.
 
 [distroless]: https://github.com/GoogleContainerTools/distroless
 
@@ -688,6 +691,51 @@ to the SQL Admin API. Specifying `HTTPS_PROXY` or `HTTP_PROXY` is only necessary
 when you want to proxy this traffic. Otherwise, it is optional. See
 [`http.ProxyFromEnvironment`](https://pkg.go.dev/net/http@go1.17.3#ProxyFromEnvironment)
 for possible values.
+
+## Post-Quantum Cryptography (PQC)
+
+The Cloud SQL Auth Proxy encrypts connections to Cloud SQL instances using TLS
+1.3 and negotiates the hybrid post-quantum key exchange **`X25519MLKEM768`**
+(IANA codepoint `0x11ec`) by default via Go's standard `crypto/tls` library.
+
+### Supported Versions
+
+- **Cloud SQL Auth Proxy v2 (`cloud-sql-proxy`)**: Enabled by default in
+  official release binaries and container images starting with **`v2.15.2`**
+  (built with Go 1.24+; upgrading to the latest `v2.27.x+` release is
+  recommended).
+- **Cloud SQL Auth Proxy v1 (`cloud_sql_proxy`, maintenance)**: Enabled by
+  default starting with **`v1.37.6`** (including **`v1.38.4+`**).
+- **Building from source**: Build with **Go 1.24 or later** (`go >= 1.24` in the
+  main module's `go.mod`).
+- **Using `gcloud sql connect`**: `gcloud sql connect` establishes Second
+  Generation connections through `cloud-sql-proxy` using either the Google Cloud
+  SDK `cloud-sql-proxy` component (if installed) or `cloud-sql-proxy` on your
+  system `PATH`. Run `gcloud components update` or ensure any standalone
+  `cloud-sql-proxy` binary on `PATH` is `v2.15.2` or later.
+
+### Automatic Fallback
+
+No flags or configuration changes are required. Both hybrid `X25519MLKEM768` and
+classical `X25519` key shares are offered in the TLS 1.3 `ClientHello` (and Go
+1.26+ builds also advertise `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` in
+`supported_groups`). If a Cloud SQL instance does not yet support hybrid PQC,
+the TLS 1.3 handshake automatically falls back to classical `X25519` without
+connection failures.
+
+### Opting Out
+
+If you need to disable post-quantum key exchange for troubleshooting or
+compatibility (for example, if a middlebox or firewall drops or resets TLS
+handshakes with larger `ClientHello` messages), set the Go runtime environment
+variable `GODEBUG=tlsmlkem=0`:
+
+```shell
+GODEBUG=tlsmlkem=0 ./cloud-sql-proxy <INSTANCE_CONNECTION_NAME>
+```
+
+When running in Docker, Kubernetes, or with `gcloud sql connect`, pass
+`GODEBUG=tlsmlkem=0` in the process or container environment.
 
 ## Support for Metrics and Tracing
 
