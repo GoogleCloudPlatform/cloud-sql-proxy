@@ -15,6 +15,9 @@
 package cmd
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -153,4 +156,120 @@ func TestNewCommandWithConfigFile(t *testing.T) {
 			tc.assert(t, cmd)
 		})
 	}
+}
+
+func TestNewCommandWithInvalidConfigValues(t *testing.T) {
+	tcs := []struct {
+		desc     string
+		config   string
+		envName  string
+		envValue string
+		want     []string
+	}{
+		{
+			desc:     "env duration without a unit",
+			envName:  "CSQL_PROXY_MAX_SIGTERM_DELAY",
+			envValue: "30",
+			want:     []string{"CSQL_PROXY_MAX_SIGTERM_DELAY", "--max-sigterm-delay"},
+		},
+		{
+			desc:     "env boolean that is not true or false",
+			envName:  "CSQL_PROXY_PRIVATE_IP",
+			envValue: "yes",
+			want:     []string{"CSQL_PROXY_PRIVATE_IP", "--private-ip"},
+		},
+		{
+			desc:     "env port that is a URL without a port",
+			envName:  "CSQL_PROXY_PORT",
+			envValue: "tcp://oops",
+			want:     []string{"CSQL_PROXY_PORT", "--port"},
+		},
+		{
+			desc:    "config file duration without a unit",
+			config:  `{"max-sigterm-delay": 30}`,
+			envName: "CSQL_PROXY_MAX_SIGTERM_DELAY",
+			want:    []string{"config.json", "--max-sigterm-delay"},
+		},
+		{
+			desc:    "config file number that a float64 cannot hold",
+			config:  `{"max-connections": 9007199254740993}`,
+			envName: "CSQL_PROXY_MAX_CONNECTIONS",
+			want:    []string{"config.json", "--max-connections"},
+		},
+	}
+
+	for _, tc := range tcs {
+		t.Run(tc.desc, func(t *testing.T) {
+			args := []string{"proj:region:inst"}
+			// An empty variable counts as not set.
+			t.Setenv(tc.envName, tc.envValue)
+			if tc.config != "" {
+				args = append(args, "--config-file", writeConfigFile(t, tc.config))
+			}
+
+			_, err := invokeProxyCommand(args)
+			if err == nil {
+				t.Fatal("want error != nil, got = nil")
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("want error to name %v, got = %v", want, err)
+				}
+			}
+		})
+	}
+}
+
+func TestNewCommandWithLargeNumberInJSONConfigFile(t *testing.T) {
+	t.Setenv("CSQL_PROXY_MAX_CONNECTIONS", "")
+	t.Setenv("CSQL_PROXY_UNIX_SOCKET", "")
+	f := writeConfigFile(t, `{"max-connections": 1000000, "unix-socket": 1e+06}`)
+
+	c, err := invokeProxyCommand([]string{"proj:region:inst", "--config-file", f})
+	if err != nil {
+		t.Fatalf("want error = nil, got = %v", err)
+	}
+	assert(t, uint64(1_000_000), c.conf.MaxConnections)
+	// The text for a string flag does not change.
+	assert(t, "1e+06", c.conf.UnixSocket)
+}
+
+func TestNewCommandIgnoresUnrelatedEnvVars(t *testing.T) {
+	tcs := []struct {
+		desc     string
+		envName  string
+		envValue string
+	}{
+		{
+			desc:     "version is not configuration",
+			envName:  "CSQL_PROXY_VERSION",
+			envValue: "2.28.4",
+		},
+		{
+			desc:     "Kubernetes variable for a Service named csql-proxy",
+			envName:  "CSQL_PROXY_PORT",
+			envValue: "tcp://10.0.0.1:5432",
+		},
+	}
+
+	for _, tc := range tcs {
+		t.Run(tc.desc, func(t *testing.T) {
+			t.Setenv(tc.envName, tc.envValue)
+
+			c, err := invokeProxyCommand([]string{"proj:region:inst"})
+			if err != nil {
+				t.Fatalf("want error = nil, got = %v", err)
+			}
+			assert(t, 0, c.conf.Port)
+		})
+	}
+}
+
+func writeConfigFile(t *testing.T, content string) string {
+	t.Helper()
+	f := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(f, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return f
 }
