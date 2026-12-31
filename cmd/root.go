@@ -597,7 +597,7 @@ https://cloud.google.com/storage/docs/requester-pays`)
 		filepath.Join(os.TempDir(), "csql-tmp"),
 		"Temp dir for Unix sockets created with FUSE")
 	localFlags.StringVar(&c.conf.ImpersonationChain, "impersonate-service-account", "",
-		`Comma separated list of service accounts to impersonate. Last value
+		`Comma separated list of service accounts to impersonate. First value
 is the target account.`)
 	localFlags.BoolVar(&c.conf.Quiet, "quiet", false, "Log error messages only")
 	localFlags.BoolVar(&c.conf.AutoIP, "auto-ip", false,

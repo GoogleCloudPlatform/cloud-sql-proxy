@@ -273,7 +273,7 @@ cloud-sql-proxy INSTANCE_CONNECTION_NAME... [flags]
   -h, --help[=true|false]                            Display help information for cloud-sql-proxy
       --http-address string                          Address for Prometheus and health check server (default "localhost")
       --http-port string                             Port for Prometheus and health check server (default "9090")
-      --impersonate-service-account string           Comma separated list of service accounts to impersonate. Last value
+      --impersonate-service-account string           Comma separated list of service accounts to impersonate. First value
                                                      is the target account.
   -j, --json-credentials string                      Use service account key JSON as a source of IAM credentials.
       --lazy-refresh[=true|false]                    Configure a lazy refresh where connection info is retrieved only if
