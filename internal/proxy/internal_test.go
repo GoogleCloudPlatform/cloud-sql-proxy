@@ -15,9 +15,18 @@
 package proxy
 
 import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"syscall"
 	"testing"
+	"time"
 	"unsafe"
 
+	"cloud.google.com/go/cloudsqlconn"
+	"github.com/GoogleCloudPlatform/cloud-sql-proxy/v2/internal/log"
 	"github.com/google/go-cmp/cmp"
 )
 
@@ -76,4 +85,76 @@ func equalSlice[T comparable](x, y []T) bool {
 		}
 	}
 	return true
+}
+
+// acceptResult is what a fakeListener returns from one call to Accept.
+type acceptResult struct {
+	conn net.Conn
+	err  error
+}
+
+type fakeListener struct {
+	net.Listener
+	results chan acceptResult
+}
+
+func (l *fakeListener) Accept() (net.Conn, error) {
+	r := <-l.results
+	return r.conn, r.err
+}
+
+type signalDialer struct {
+	dialed chan struct{}
+}
+
+func (d *signalDialer) Dial(context.Context, string, ...cloudsqlconn.DialOption) (net.Conn, error) {
+	d.dialed <- struct{}{}
+	return nil, errors.New("no backend")
+}
+
+func (*signalDialer) EngineVersion(context.Context, string) (string, error) {
+	return "", nil
+}
+
+func (*signalDialer) Close() error { return nil }
+
+func TestServeSocketMountSurvivesFileDescriptorLimit(t *testing.T) {
+	acceptErr := func(err error) acceptResult {
+		return acceptResult{err: &net.OpError{
+			Op: "accept", Net: "tcp", Err: os.NewSyscallError("accept4", err),
+		}}
+	}
+	l := &fakeListener{results: make(chan acceptResult, 4)}
+	d := &signalDialer{dialed: make(chan struct{}, 1)}
+	c := &Client{conf: &Config{}, dialer: d, logger: log.NewStdLogger(io.Discard, io.Discard)}
+
+	served := make(chan error, 1)
+	go func() {
+		served <- c.serveSocketMount(context.Background(), &socketMount{inst: "proj:region:inst", listener: l})
+	}()
+
+	client, server := net.Pipe()
+	defer client.Close()
+	l.results <- acceptErr(syscall.EMFILE)
+	l.results <- acceptErr(syscall.ENFILE)
+	l.results <- acceptResult{conn: server}
+
+	select {
+	case <-d.dialed:
+	case err := <-served:
+		t.Fatalf("stopped serving after a temporary accept error: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for the connection to be served")
+	}
+
+	// An error that can't resolve itself still ends the accept loop.
+	l.results <- acceptErr(net.ErrClosed)
+	select {
+	case err := <-served:
+		if !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("want = %v, got = %v", net.ErrClosed, err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for serveSocketMount to return")
+	}
 }

@@ -861,7 +861,11 @@ func (c *Client) serveSocketMount(ctx context.Context, s *socketMount) error {
 		}
 		cConn, err := s.Accept()
 		if err != nil {
-			if nerr, ok := err.(net.Error); ok && nerr.Timeout() {
+			// Running out of file descriptors is a temporary error, but not a
+			// timeout. Temporary is deprecated because it's ill-defined in
+			// general, but net/http also relies on it for accept errors.
+			//nolint:staticcheck
+			if nerr, ok := err.(net.Error); ok && nerr.Temporary() {
 				c.logger.Errorf("[%s] Error accepting connection: %v", s.inst, err)
 				// For transient errors, wait a small amount of time to see if it resolves itself
 				time.Sleep(10 * time.Millisecond)
