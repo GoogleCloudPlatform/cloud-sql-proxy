@@ -993,6 +993,16 @@ and re-try with just --auto-iam-authn`)
 			if err != nil {
 				return newBadCommandError(fmt.Sprintf("could not parse query: %q", res[1]))
 			}
+			for key := range q {
+				switch key {
+				case "address", "auto-iam-authn", "connect-tunnel", "port",
+					"private-ip", "psc", "sql-data", "unix-socket",
+					"unix-socket-path":
+				default:
+					return newBadCommandError(fmt.Sprintf(
+						"unknown query param: %q", key))
+				}
+			}
 
 			a, aok := q["address"]
 			p, pok := q["port"]
@@ -1040,7 +1050,11 @@ and re-try with just --auto-iam-authn`)
 							p[0],
 						))
 				}
-				ic.Port = pp
+				if pp < 1 || pp > 65535 {
+				return newBadCommandError(fmt.Sprintf(
+					"port query param should be between 1 and 65535: %q", p[0]))
+			}
+			ic.Port = pp
 			}
 
 			if uok {
