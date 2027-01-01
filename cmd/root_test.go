@@ -1312,6 +1312,18 @@ func TestNewCommandWithErrors(t *testing.T) {
 			args: []string{"proj:region:inst?port=hi"},
 		},
 		{
+			desc: "when the query param is unknown",
+			args: []string{"proj:region:inst?prot=5433"},
+		},
+		{
+			desc: "when the port query param is zero",
+			args: []string{"proj:region:inst?port=0"},
+		},
+		{
+			desc: "when the port query param is too large",
+			args: []string{"proj:region:inst?port=65536"},
+		},
+		{
 			desc: "when both token and credentials file are set",
 			args: []string{
 				"--token", "my-token",
